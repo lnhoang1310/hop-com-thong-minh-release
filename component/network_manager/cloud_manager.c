@@ -48,6 +48,25 @@ static char s_device_id[20];
 static char t_status[TOPIC_LEN], t_telemetry[TOPIC_LEN], t_cmd[TOPIC_LEN];
 static const char *s_will_msg = "{\"state\":\"offline\"}";
 static char s_status[24] = "Cho WiFi";
+static char s_user[MQTT_SET_USER_LEN];   /* tên đăng nhập sau khi thay {id} */
+static char s_root[MQTT_SET_ROOT_LEN + 16];
+static int64_t s_last_incomplete_log;
+
+/* Thay mọi "{id}" trong src bằng mã thiết bị */
+static void expand_id(const char *src, char *dst, size_t len)
+{
+    size_t o = 0;
+    while (*src && o + 1 < len) {
+        if (strncmp(src, "{id}", 4) == 0) {
+            o += strlcpy(dst + o, s_device_id, len - o);
+            if (o >= len) o = len - 1;
+            src += 4;
+        } else {
+            dst[o++] = *src++;
+        }
+    }
+    dst[o] = '\0';
+}
 
 static void set_status(const char *txt)
 {
@@ -170,7 +189,7 @@ static void mqtt_event_handler(void *arg, esp_event_base_t base, int32_t id, voi
 
 static void build_topics(void)
 {
-#define MK(buf, suffix) snprintf(buf, sizeof(buf), "%s/%s", s_set.root, suffix)
+#define MK(buf, suffix) snprintf(buf, sizeof(buf), "%s/%s", s_root, suffix)
     MK(t_status, "status");
     MK(t_telemetry, "telemetry");
     MK(t_cmd, "cmd");
@@ -193,6 +212,8 @@ static void client_create(void)
     mqtt_settings_load(&s_set);
     mqtt_settings_uri(&s_set, s_uri, sizeof(s_uri));
     snprintf(s_broker_text, sizeof(s_broker_text), "%s:%u", s_set.host, s_set.port);
+    expand_id(s_set.user, s_user, sizeof(s_user));
+    expand_id(s_set.root, s_root, sizeof(s_root));
     build_topics();
     const char *bad = mqtt_settings_validate(&s_set);
     if (bad) {
@@ -204,7 +225,7 @@ static void client_create(void)
     esp_mqtt_client_config_t cfg = {
         .broker.address.uri = s_uri,
         .credentials.client_id = s_device_id,
-        .credentials.username = s_set.user[0] ? s_set.user : NULL,
+        .credentials.username = s_user[0] ? s_user : NULL,
         .credentials.authentication.password = s_set.pass[0] ? s_set.pass : NULL,
 #if CONFIG_MQTT_PROTOCOL_5
         .session.protocol_ver = MQTT_PROTOCOL_V_5,
@@ -244,9 +265,12 @@ static void client_create(void)
     esp_mqtt5_client_set_connect_property(s_client, &conn);
 #endif
     esp_mqtt_client_register_event(s_client, ESP_EVENT_ANY_ID, mqtt_event_handler, NULL);
-    ESP_LOGI(TAG, "MQTT: %s%s, client %s, topic %s/...", s_uri,
+    ESP_LOGI(TAG, "MQTT: %s%s, client %s, user '%s', topic %s/...", s_uri,
              s_set.tls ? ((s_set.ca && s_set.ca[0]) ? " (TLS, CA tự dán)" : " (TLS, CA có sẵn)") : "",
-             s_device_id, s_set.root);
+             s_device_id, s_user, s_root);
+    if (s_user[0] && !s_set.pass[0]) {
+        ESP_LOGW(TAG, "Chưa có mật khẩu MQTT -> nhập mật khẩu thiết bị trên web cấu hình");
+    }
 }
 
 static void client_start(void)
@@ -318,6 +342,15 @@ esp_err_t cloud_manager_publish_telemetry(const food_sensor_data_t *d, const foo
                                           const food_safety_t *r)
 {
     if (!s_connected || !d || !s || !r) return ESP_ERR_INVALID_STATE;
+    if ((d->valid & CLOUD_TELEMETRY_REQUIRED) != CLOUD_TELEMETRY_REQUIRED) {
+        int64_t now = esp_timer_get_time();
+        if (now - s_last_incomplete_log > 60LL * 1000000) {   /* nhắc tối đa 1 lần/phút */
+            s_last_incomplete_log = now;
+            ESP_LOGW(TAG, "Chưa đủ số đo (valid=0x%02lx, cần 0x%02x) -> chưa gửi telemetry",
+                     (unsigned long)d->valid, CLOUD_TELEMETRY_REQUIRED);
+        }
+        return ESP_ERR_INVALID_STATE;
+    }
     char *json = cloud_protocol_build_telemetry(d, s, r);
     if (!json) return ESP_ERR_NO_MEM;
     return tx_post(TX_TELEMETRY, json);

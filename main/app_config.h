@@ -71,13 +71,20 @@
 #define WIFI_PORTAL_AUTO_STOP_S 0        /* tắt AP sau N giây khi đã có mạng và không ai kết nối AP (0 = không tắt) */
 
 /* ============================== MQTT5 / Server ============================== */
-#define MQTT_BROKER_URI        "mqtt://broker.hivemq.com:1883"
-#define MQTT_USE_TLS           0                            /* 1: kiểm tra chứng chỉ bằng bundle CA của ESP-IDF */
-#define MQTT_USERNAME          ""                           /* "" = không đăng nhập */
+/* Mặc định: broker production Edu Food Track (docs/mqtt-ket-noi.md). Sửa được trên web cấu hình.
+ * "{id}" được thay bằng mã thiết bị (deviceId = "hc-" + 12 hex MAC, xem ở chân trang web cấu hình).
+ * Broker production yêu cầu: username = client ID = deviceId, topic eft/{deviceId}/...
+ * Mật khẩu riêng từng thiết bị do quản trị hệ thống cấp -> nhập trên web, KHÔNG ghi vào code.
+ * Thử với server_test.py trên HiveMQ: host broker.hivemq.com, cổng 1883, tắt TLS, topic gốc hopcom-khkt2026,
+ * để trống tên đăng nhập (và đặt TELEMETRY_EXTRA_FIELDS 1 nếu muốn xem thermal/slope). */
+#define MQTT_BROKER_URI        "mqtts://mqtt.brotemplate.com:8883"
+#define MQTT_USE_TLS           1                            /* CA gốc ISRG Root X1 có sẵn trong bundle ESP-IDF */
+#define MQTT_USERNAME          "{id}"                       /* "" = không đăng nhập */
 #define MQTT_PASSWORD          ""
-/* Broker công cộng dùng chung với mọi người -> đặt tên riêng để không lẫn với người khác.
- * PHẢI giống tham số --root khi chạy server_mau.py */
-#define MQTT_TOPIC_ROOT        "hopcom-khkt2026"            /* topic: <root>/status|telemetry|eval|cmd */
-#define MQTT_KEEPALIVE_S       5
-#define TELEMETRY_INTERVAL_S   1                          /* chu kỳ gửi số đo (đổi được bằng lệnh set_interval) */
-#define FW_VERSION             "1.2.2"
+#define MQTT_TOPIC_ROOT        "eft/{id}"                   /* topic: <root>/status|telemetry|cmd */
+#define MQTT_KEEPALIVE_S       30
+#define TELEMETRY_INTERVAL_S   10                           /* 5..300 s (đổi được bằng lệnh set_interval) */
+/* 0: gói telemetry đúng 14 trường của hệ thống. 1: thêm "thermal", "slope" (cho server_test.py).
+ * API production bỏ qua gói sai mà không báo lỗi, nên để 0 khi dùng production. */
+#define TELEMETRY_EXTRA_FIELDS 0
+#define FW_VERSION             "1.3.2"

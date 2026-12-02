@@ -176,6 +176,7 @@ static esp_err_t h_status(httpd_req_t *req)
 
     cJSON *dev = cJSON_AddObjectToObject(root, "device");
     cJSON_AddStringToObject(dev, "name", "Hộp cơm thông minh");
+    cJSON_AddStringToObject(dev, "id", cloud_manager_device_id());
     cJSON_AddStringToObject(dev, "fw", esp_app_get_description()->version);
     cJSON_AddNumberToObject(dev, "uptime", (double)(esp_timer_get_time() / 1000000));
     cJSON_AddNumberToObject(dev, "heap", esp_get_free_heap_size());

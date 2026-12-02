@@ -14,6 +14,8 @@
     list: $('netList'), btnScan: $('btnScan'),
     form: $('connectForm'), inSsid: $('ssid'), inPass: $('password'), btnShow: $('btnShowPass'),
     formErr: $('formError'), btnConnect: $('btnConnect'),
+    joinHolder: $('joinHolder'), ssidField: $('ssidField'), passField: $('passField'),
+    openHint: $('openHint'), btnCancelJoin: $('btnCancelJoin'),
     ftAp: $('ftAp'), ftMac: $('ftMac'), ftFw: $('ftFw')
   };
 
@@ -135,7 +137,8 @@
 
     el.ftAp.textContent = s.ap && s.ap.ssid ? 'AP: ' + s.ap.ssid : '';
     el.ftMac.textContent = s.mac ? 'MAC ' + s.mac : '';
-    el.ftFw.textContent = s.device && s.device.fw ? 'FW ' + s.device.fw : '';
+    el.ftFw.textContent = (s.device && s.device.id ? 'ID ' + s.device.id + ' · ' : '') +
+      (s.device && s.device.fw ? 'FW ' + s.device.fw : '');
     renderCloud(s.cloud);
     renderOtaInfo(s.device);
 
@@ -186,7 +189,7 @@
     setBusy(el.btnConnect, false);
     if (ok) {
       showNotice('ok', 'Đã kết nối tới "' + ssid + '"', msg);
-      el.inPass.value = '';
+      closeJoin();
     } else {
       showNotice('error', 'Không kết nối được "' + ssid + '"', msg);
     }
@@ -197,9 +200,10 @@
     var ssid = el.inSsid.value.trim();
     var pass = el.inPass.value;
     formError('');
-    if (!ssid) { formError('Vui lòng chọn hoặc nhập tên WiFi.'); el.inSsid.focus(); return; }
+    if (!ssid) { formError('Vui lòng nhập tên WiFi.'); return; }
     if (ssid.length > 32) { formError('Tên WiFi tối đa 32 ký tự.'); return; }
-    if (pass.length > 0 && pass.length < 8) { formError('Mật khẩu WiFi phải có ít nhất 8 ký tự.'); el.inPass.focus(); return; }
+    if (joinSecure && !pass) { formError('Vui lòng nhập mật khẩu WiFi.'); return; }
+    if (pass.length > 0 && pass.length < 8) { formError('Mật khẩu WiFi phải có ít nhất 8 ký tự.'); return; }
 
     setBusy(el.btnConnect, true);
     showNotice('busy', 'Đang kết nối tới "' + ssid + '"…', 'Quá trình này mất khoảng 5–20 giây.');
@@ -270,23 +274,76 @@
   /* ---------------- quét mạng ---------------- */
   var LOCK_SVG = '<svg class="net-lock" viewBox="0 0 24 24" aria-label="Có mật khẩu"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>';
 
+  /* ---- ô nhập mật khẩu hiện ngay dưới mạng được bấm ---- */
+  var joinLi = null;          /* <li> đang mở form */
+  var joinSecure = true;
+
+  function closeJoin() {
+    if (waitingAttempt) return;            /* đang kết nối: giữ form để thấy nút xoay */
+    el.joinHolder.appendChild(el.form);
+    joinLi = null;
+    el.inSsid.value = '';
+    el.inPass.value = '';
+    formError('');
+    markSelected();
+  }
+
+  /* manual = mạng ẩn (tự nhập tên). KHÔNG gọi focus(): người dùng tự chạm vào ô để nhập. */
+  function openJoin(li, ssid, secure, manual) {
+    if (waitingAttempt) return;
+    if (joinLi === li) { closeJoin(); return; }   /* bấm lại mạng đang mở -> đóng */
+    joinLi = li;
+    joinSecure = secure;
+    el.inSsid.value = ssid;
+    el.inPass.value = '';
+    el.inPass.type = 'password';
+    el.btnShow.textContent = 'Hiện';
+    el.ssidField.hidden = !manual;
+    el.passField.hidden = !secure && !manual;
+    el.openHint.hidden = secure || manual;
+    el.inPass.placeholder = manual ? 'Để trống nếu là mạng mở' : 'Nhập mật khẩu';
+    formError('');
+    li.appendChild(el.form);
+    markSelected();
+  }
+
   function markSelected() {
-    var cur = el.inSsid.value.trim();
+    var cur = joinLi ? el.inSsid.value.trim() : '';
     var items = el.list.querySelectorAll('.net-item');
     for (var i = 0; i < items.length; i++) {
       items[i].classList.toggle('selected', items[i].dataset.ssid === cur);
     }
   }
 
+  var NET_SHOW = 5;          /* số mạng hiện sẵn; còn lại ẩn sau nút "Xem thêm" */
+  var netExpanded = false;
+
+  /* Dòng cuối danh sách: nhập tay mạng ẩn */
+  function addManualItem() {
+    var li = document.createElement('li');
+    var b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'net-item net-manual';
+    b.textContent = 'Mạng khác (nhập tên)…';
+    b.addEventListener('click', function () { openJoin(li, '', false, true); });
+    li.appendChild(b);
+    el.list.appendChild(li);
+  }
+
   function renderNetworks(nets) {
+    if (waitingAttempt) return;            /* không vẽ lại khi đang kết nối */
+    el.joinHolder.appendChild(el.form);     /* cất form trước khi xoá danh sách */
+    joinLi = null;
     el.list.innerHTML = '';
     if (!nets.length) {
       el.list.innerHTML = '<li class="net-empty">Không tìm thấy mạng nào. Bấm quét lại.</li>';
+      addManualItem();
       return;
     }
     var connectedSsid = lastStatus && lastStatus.state === 'connected' ? lastStatus.ssid : null;
-    nets.forEach(function (n) {
+    nets.forEach(function (n, idx) {
       var li = document.createElement('li');
+      if (idx >= NET_SHOW && !netExpanded) li.hidden = true;
       var b = document.createElement('button');
       b.type = 'button';
       b.className = 'net-item';
@@ -312,22 +369,26 @@
       }
       if (n.secure) b.insertAdjacentHTML('beforeend', LOCK_SVG);
 
-      b.addEventListener('click', function () {
-        el.inSsid.value = n.ssid;
-        el.inPass.value = '';
-        formError('');
-        markSelected();
-        if (n.secure) {
-          el.inPass.placeholder = 'Nhập mật khẩu';
-          el.inPass.focus();
-        } else {
-          el.inPass.placeholder = 'Mạng mở, không cần mật khẩu';
-          el.btnConnect.focus();
-        }
-      });
+      b.addEventListener('click', function () { openJoin(li, n.ssid, n.secure, false); });
       li.appendChild(b);
       el.list.appendChild(li);
     });
+    if (nets.length > NET_SHOW && !netExpanded) {
+      var more = document.createElement('li');
+      var mb = document.createElement('button');
+      mb.type = 'button';
+      mb.className = 'net-more';
+      mb.textContent = 'Xem thêm ' + (nets.length - NET_SHOW) + ' mạng';
+      mb.addEventListener('click', function () {
+        netExpanded = true;
+        var hid = el.list.querySelectorAll('li[hidden]');
+        for (var i = 0; i < hid.length; i++) hid[i].hidden = false;
+        more.remove();
+      });
+      more.appendChild(mb);
+      el.list.appendChild(more);
+    }
+    addManualItem();
     markSelected();
   }
 
@@ -348,11 +409,15 @@
         setTimeout(scan, 3000);   /* thiết bị đang bận kết nối -> thử lại */
         return;
       }
+      if (waitingAttempt) return;
+      el.joinHolder.appendChild(el.form);
+      joinLi = null;
       el.list.innerHTML = '';
       var li = document.createElement('li');
       li.className = 'net-empty err';
-      li.textContent = e.message + '. Bạn vẫn có thể nhập tên WiFi bên dưới.';
+      li.textContent = e.message + '. Bạn vẫn có thể chọn "Mạng khác" để nhập tên WiFi.';
       el.list.appendChild(li);
+      addManualItem();
     }).then(function () {
       scanning = false;
       el.btnScan.classList.remove('spin');
@@ -361,7 +426,7 @@
   }
 
   el.btnScan.addEventListener('click', function () { scanRetry = 0; scan(); });
-  el.inSsid.addEventListener('input', markSelected);
+  el.btnCancelJoin.addEventListener('click', closeJoin);
 
   el.btnShow.addEventListener('click', function () {
     var show = el.inPass.type === 'password';

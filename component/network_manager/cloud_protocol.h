@@ -7,6 +7,7 @@
  *  D -> S  <root>/status      1   có     {"state":"online","ip":"192.168.43.37","rssi":-58}
  *                                        {"state":"offline"}   <- Last Will (broker tự gửi khi mất kết nối)
  *  D -> S  <root>/telemetry   1   không  số đo + kết quả tự đánh giá, 10 s/lần và ngay khi mức đổi
+ *  <root> mặc định "eft/{id}" -> eft/hc-xxxxxxxxxxxx/... ({id} = mã thiết bị)
  *  S -> D  <root>/cmd         1   không  lệnh điều khiển (không có phản hồi)
  *
  *  telemetry:
@@ -18,7 +19,8 @@
  *   - age_s: tuổi phiên (s); budget_s: quỹ thời gian đã dùng (s, x2 khi > 32 °C), 3600 cảnh báo, 7200 hết
  *   - t (°C), rh (%), co2 (ppm) từ SCD40; voc = SRAW của SGP40 (VOC càng nhiều số càng NHỎ)
  *   - nh3 / h2s = Rs/R0 của MQ137 / MQ136 (khí càng nhiều số càng NHỎ)
- *   - Cảm biến nào không đo được thì BỎ trường đó
+ *   - Hệ thống bắt buộc đủ mọi trường: cảm biến nào chưa đo được (VD MQ đang làm nóng) thì KHÔNG gửi gói
+ *   - thermal, slope chỉ gửi khi TELEMETRY_EXTRA_FIELDS = 1 (app_config.h)
  *   - level, gas_level: "invalid" | "low" | "check" | "strong";  time_level: "ok" | "warn" | "expired"
  *   - score: chỉ số khí S 0..100;  msg: ASCII không dấu (dòng thông báo trên OLED)
  *   - thermal: "hot" | "cooling" | "cooled" | "cold" | "unknown";  slope: °C/phút (3 phút gần nhất)
@@ -60,8 +62,12 @@ typedef struct {
     char             url[200];        /* lệnh ota */
 } cloud_cmd_t;
 
+#define CLOUD_TELEMETRY_REQUIRED (SENSOR_VALID_TEMP | SENSOR_VALID_HUM | SENSOR_VALID_CO2 | \
+                                  SENSOR_VALID_VOC | SENSOR_VALID_NH3 | SENSOR_VALID_H2S)
+
 /* Các hàm build_* trả về chuỗi JSON cấp phát động, caller phải free() */
 char *cloud_protocol_build_status(const char *ip, int8_t rssi);
+/* Trả NULL nếu thiếu số đo của cảm biến nào (xem CLOUD_TELEMETRY_REQUIRED) */
 char *cloud_protocol_build_telemetry(const food_sensor_data_t *d, const food_session_t *s,
                                      const food_safety_t *r);
 

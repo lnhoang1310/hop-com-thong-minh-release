@@ -65,29 +65,32 @@
     <ul class="net-list" id="netList" aria-label="Danh sách mạng WiFi">
       <li class="net-empty">Đang quét mạng…</li>
     </ul>
-  </section>
-
-  <!-- Form kết nối -->
-  <section class="card">
-    <h2>Kết nối mạng</h2>
-    <form id="connectForm" autocomplete="off" novalidate>
-      <label class="field">
-        <span>Tên WiFi (SSID)</span>
-        <input type="text" id="ssid" name="ssid" maxlength="32" placeholder="Chọn ở danh sách hoặc nhập tay" autocapitalize="none" spellcheck="false" required>
-      </label>
-      <label class="field">
-        <span>Mật khẩu</span>
-        <div class="pass-wrap">
-          <input type="password" id="password" name="password" maxlength="64" placeholder="Để trống nếu là mạng mở" autocapitalize="none" spellcheck="false">
-          <button type="button" class="pass-toggle" id="btnShowPass" aria-label="Hiện mật khẩu">Hiện</button>
+    <!-- Ô nhập mật khẩu: JS chuyển form này xuống ngay dưới mạng được bấm.
+         Dùng <div> thay cho <label> để chạm vào chữ không tự focus ô nhập (bật bàn phím). -->
+    <div id="joinHolder" hidden>
+      <form id="connectForm" class="join" autocomplete="off" novalidate>
+        <div class="field" id="ssidField" hidden>
+          <span>Tên WiFi (SSID)</span>
+          <input type="text" id="ssid" name="ssid" maxlength="32" placeholder="Nhập tên mạng ẩn" autocapitalize="none" spellcheck="false">
         </div>
-      </label>
-      <p class="form-error" id="formError" hidden></p>
-      <button type="submit" class="btn btn-primary" id="btnConnect">
-        <span class="spinner" aria-hidden="true"></span>
-        <span class="btn-text">Kết nối</span>
-      </button>
-    </form>
+        <div class="field" id="passField">
+          <span>Mật khẩu</span>
+          <div class="pass-wrap">
+            <input type="password" id="password" name="password" maxlength="64" placeholder="Nhập mật khẩu" autocapitalize="none" spellcheck="false">
+            <button type="button" class="pass-toggle" id="btnShowPass" aria-label="Hiện mật khẩu">Hiện</button>
+          </div>
+        </div>
+        <p class="hint" id="openHint" hidden>Mạng mở, không cần mật khẩu.</p>
+        <p class="form-error" id="formError" hidden></p>
+        <div class="btn-row">
+          <button type="button" class="btn btn-ghost" id="btnCancelJoin">Huỷ</button>
+          <button type="submit" class="btn btn-primary" id="btnConnect">
+            <span class="spinner" aria-hidden="true"></span>
+            <span class="btn-text">Kết nối</span>
+          </button>
+        </div>
+      </form>
+    </div>
   </section>
 
   <!-- Máy chủ MQTT -->
@@ -98,15 +101,15 @@
     </div>
     <p class="hint" id="mqStatus"></p>
     <form id="mqttForm" autocomplete="off" novalidate>
-      <label class="field">
+      <div class="field">
         <span>Địa chỉ broker</span>
-        <input type="text" id="mqHost" maxlength="63" placeholder="broker.hivemq.com hoặc 192.168.1.10" autocapitalize="none" spellcheck="false" inputmode="url">
-      </label>
+        <input type="text" id="mqHost" maxlength="63" placeholder="mqtt.brotemplate.com" autocapitalize="none" spellcheck="false" inputmode="url">
+      </div>
       <div class="row">
-        <label class="field">
+        <div class="field">
           <span>Cổng</span>
           <input type="number" id="mqPort" min="1" max="65535" inputmode="numeric" placeholder="1883">
-        </label>
+        </div>
         <div class="field">
           <span>Mã hoá TLS</span>
           <label class="switch">
@@ -116,23 +119,23 @@
           </label>
         </div>
       </div>
-      <label class="field">
-        <span>Topic gốc (giống <code>--root</code> của server)</span>
-        <input type="text" id="mqRoot" maxlength="47" placeholder="hopcom-khkt2026" autocapitalize="none" spellcheck="false">
-      </label>
+      <div class="field">
+        <span>Topic gốc (<code>{id}</code> = mã thiết bị, VD <code>eft/{id}</code>)</span>
+        <input type="text" id="mqRoot" maxlength="47" placeholder="eft/{id}" autocapitalize="none" spellcheck="false">
+      </div>
       <details class="more" id="mqAuthBox">
         <summary>Tài khoản đăng nhập broker</summary>
-        <label class="field">
+        <div class="field">
           <span>Tên đăng nhập</span>
-          <input type="text" id="mqUser" maxlength="63" placeholder="Để trống nếu broker không yêu cầu" autocapitalize="none" spellcheck="false">
-        </label>
-        <label class="field">
+          <input type="text" id="mqUser" maxlength="63" placeholder="{id} (mã thiết bị) hoặc để trống" autocapitalize="none" spellcheck="false">
+        </div>
+        <div class="field">
           <span>Mật khẩu</span>
           <div class="pass-wrap">
             <input type="password" id="mqPass" maxlength="63" placeholder="Để trống nếu broker không yêu cầu" autocapitalize="none" spellcheck="false">
             <button type="button" class="pass-toggle" id="mqShowPass" aria-label="Hiện mật khẩu">Hiện</button>
           </div>
-        </label>
+        </div>
         <label class="check" id="mqClearWrap" hidden>
           <input type="checkbox" id="mqClearPass"> Xoá mật khẩu đã lưu
         </label>

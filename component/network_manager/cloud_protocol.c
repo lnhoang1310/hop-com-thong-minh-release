@@ -2,6 +2,7 @@
  * cloud_protocol.c - Đóng gói / phân tích JSON theo cloud_protocol.h
  */
 #include "cloud_protocol.h"
+#include "app_config.h"
 #include "cJSON.h"
 #include <math.h>
 #include <stdio.h>
@@ -47,6 +48,8 @@ char *cloud_protocol_build_telemetry(const food_sensor_data_t *d, const food_ses
                                      const food_safety_t *r)
 {
     if (!d || !s || !r) return NULL;
+    /* Hệ thống yêu cầu đủ mọi trường: thiếu cảm biến nào thì không gửi gói (gói thiếu bị API bỏ qua) */
+    if ((d->valid & CLOUD_TELEMETRY_REQUIRED) != CLOUD_TELEMETRY_REQUIRED) return NULL;
     cJSON *root = cJSON_CreateObject();
     if (!root) return NULL;
     cJSON_AddStringToObject(root, "food", food_group_to_code(s->food));
@@ -66,8 +69,10 @@ char *cloud_protocol_build_telemetry(const food_sensor_data_t *d, const food_ses
     cJSON_AddStringToObject(root, "time_level", food_time_to_code(r->time_level));
     cJSON_AddNumberToObject(root, "score", r->score);
     cJSON_AddStringToObject(root, "msg", r->message);
+#if TELEMETRY_EXTRA_FIELDS
     cJSON_AddStringToObject(root, "thermal", food_thermal_to_code(r->thermal));
     if (!isnan(r->temp_slope)) cJSON_AddNumberToObject(root, "slope", round_to(r->temp_slope, 2));
+#endif
     return finish(root);
 }
 
