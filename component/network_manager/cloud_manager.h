@@ -36,6 +36,10 @@ uint32_t    cloud_manager_get_interval(void);
 esp_err_t cloud_manager_publish_telemetry(const food_sensor_data_t *d, const food_session_t *s,
                                           const food_safety_t *r);
 
+/* Gửi tiến trình OTA lên <root>/ota (QoS 1, không retain). json cấp phát động, hàm giữ quyền sở hữu
+ * (luôn free). ESP_ERR_INVALID_STATE nếu đang mất kết nối. */
+esp_err_t cloud_manager_publish_ota(char *json);
+
 /* Giờ thực Unix (ms) nếu đã đồng bộ SNTP, ngược lại 0 */
 int64_t   cloud_manager_unix_ms(void);
 

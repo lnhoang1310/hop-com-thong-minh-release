@@ -32,13 +32,18 @@
  *   {"cmd":"set_interval","s":30}         chu kỳ telemetry 5..300 s
  *   {"cmd":"calibrate_mq"}                hiệu chuẩn MQ (không khí sạch)
  *   {"cmd":"reboot"}
- *   {"cmd":"ota","url":"http://192.168.1.10:8000/hop_com_thong_minh.bin"}   cập nhật firmware
+ *   {"cmd":"ota","job":"<uuid>","version":"1.4.0","url":"https://...","size":1048576,
+ *    "sha256":"<hex>","md5":"<hex>"}       cập nhật firmware (xem ota.h); job/version/size/sha256/md5 tuỳ chọn
+ *
+ *  ota (thiết bị gửi, <root>/ota, QoS 1, không retain): tiến trình job OTA, xem ota.h
+ *  status online có thêm "fw": phiên bản firmware đang chạy
  */
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 #include "esp_err.h"
 #include "food_types.h"
+#include "ota.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -59,7 +64,6 @@ typedef struct {
     bool             has_food;
     food_group_t     food;
     uint32_t         interval_s;
-    char             url[200];        /* lệnh ota */
 } cloud_cmd_t;
 
 #define CLOUD_TELEMETRY_REQUIRED (SENSOR_VALID_TEMP | SENSOR_VALID_HUM | SENSOR_VALID_CO2 | \
@@ -71,8 +75,9 @@ char *cloud_protocol_build_status(const char *ip, int8_t rssi);
 char *cloud_protocol_build_telemetry(const food_sensor_data_t *d, const food_session_t *s,
                                      const food_safety_t *r);
 
-/* ESP_ERR_INVALID_RESPONSE: không phải JSON; ESP_ERR_INVALID_ARG: thiếu/sai tham số */
-esp_err_t cloud_protocol_parse_cmd(const char *json, size_t len, cloud_cmd_t *out);
+/* ESP_ERR_INVALID_RESPONSE: không phải JSON; ESP_ERR_INVALID_ARG: thiếu/sai tham số.
+ * Lệnh ota: thông tin job ghi vào *job (job->job có id ngay cả khi lệnh sai, để báo lỗi). */
+esp_err_t cloud_protocol_parse_cmd(const char *json, size_t len, cloud_cmd_t *out, ota_job_t *job);
 
 bool food_group_from_code(const char *code, food_group_t *out);
 

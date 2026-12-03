@@ -87,4 +87,4 @@
 /* 0: gói telemetry đúng 14 trường của hệ thống. 1: thêm "thermal", "slope" (cho server_test.py).
  * API production bỏ qua gói sai mà không báo lỗi, nên để 0 khi dùng production. */
 #define TELEMETRY_EXTRA_FIELDS 0
-#define FW_VERSION             "1.3.2"
+#define FW_VERSION             "1.4.1"

@@ -45,7 +45,8 @@ static cloud_cmd_cb_t s_cmd_cb;
 static void *s_cb_arg;
 
 static char s_device_id[20];
-static char t_status[TOPIC_LEN], t_telemetry[TOPIC_LEN], t_cmd[TOPIC_LEN];
+static char t_status[TOPIC_LEN], t_telemetry[TOPIC_LEN], t_cmd[TOPIC_LEN], t_ota[TOPIC_LEN];
+static ota_job_t s_ota_job;              /* lệnh ota vừa nhận (lớn, không để trên stack task MQTT) */
 static const char *s_will_msg = "{\"state\":\"offline\"}";
 static char s_status[24] = "Cho WiFi";
 static char s_user[MQTT_SET_USER_LEN];   /* tên đăng nhập sau khi thay {id} */
@@ -173,6 +174,7 @@ int64_t cloud_manager_unix_ms(void)
 typedef enum {
     TX_STATUS_ONLINE = 0,   /* json do task tx tự tạo */
     TX_TELEMETRY,
+    TX_OTA,                 /* tiến trình OTA -> <root>/ota */
     TX_START,               /* có IP -> khởi động client */
     TX_RECONFIG,            /* cấu hình broker vừa đổi -> huỷ client cũ, tạo lại */
 } tx_kind_t;
@@ -193,6 +195,7 @@ static void build_topics(void)
     MK(t_status, "status");
     MK(t_telemetry, "telemetry");
     MK(t_cmd, "cmd");
+    MK(t_ota, "ota");
 #undef MK
 }
 
@@ -309,8 +312,8 @@ static void tx_task(void *arg)
         }
         if (s_connected && s_client && it.json) {
             bool status = it.kind == TX_STATUS_ONLINE;
-            int id = esp_mqtt_client_enqueue(s_client, status ? t_status : t_telemetry, it.json, 0, 1,
-                                             status ? 1 : 0, true);
+            const char *topic = status ? t_status : it.kind == TX_OTA ? t_ota : t_telemetry;
+            int id = esp_mqtt_client_enqueue(s_client, topic, it.json, 0, 1, status ? 1 : 0, true);
             if (id < 0) ESP_LOGW(TAG, "Không gửi được bản tin (%d)", id);
         }
         free(it.json);
@@ -331,6 +334,17 @@ static esp_err_t tx_post(tx_kind_t kind, char *json)
         return ESP_ERR_NO_MEM;
     }
     return ESP_OK;
+}
+
+esp_err_t cloud_manager_publish_ota(char *json)
+{
+    if (!json) return ESP_ERR_INVALID_ARG;
+    if (!s_connected) {
+        free(json);
+        return ESP_ERR_INVALID_STATE;
+    }
+    ESP_LOGI(TAG, "OTA -> %s", json);
+    return tx_post(TX_OTA, json);
 }
 
 esp_err_t cloud_manager_apply_settings(void)
@@ -371,7 +385,18 @@ static void handle_data(esp_mqtt_event_handle_t ev)
 
     if (topic_is(ev, t_cmd)) {
         cloud_cmd_t cmd;
-        esp_err_t err = cloud_protocol_parse_cmd(ev->data, ev->data_len, &cmd);
+        esp_err_t err = cloud_protocol_parse_cmd(ev->data, ev->data_len, &cmd, &s_ota_job);
+        if (cmd.type == CLOUD_CMD_OTA) {
+            ESP_LOGI(TAG, "Lệnh ota (%d byte)", ev->data_len);
+            if (err != ESP_OK) {
+                ota_update_report_rejected(s_ota_job.job, "bad_request", "lenh ota thieu hoac sai truong");
+                return;
+            }
+            /* OTA chạy ngay ở đây (task tải riêng); FSM chỉ cần lưu phiên trước khi khởi động lại */
+            if (ota_update_start_job(&s_ota_job) != ESP_OK) return;
+            if (s_cmd_cb) s_cmd_cb(&cmd, s_cb_arg);
+            return;
+        }
         if (err != ESP_OK || cmd.type == CLOUD_CMD_UNKNOWN) {
             ESP_LOGW(TAG, "Lệnh không hợp lệ, bỏ qua: %.*s", ev->data_len, ev->data);
             return;
@@ -393,6 +418,7 @@ static void mqtt_event_handler(void *arg, esp_event_base_t base, int32_t id, voi
         set_status("Da ket noi");
         esp_mqtt_client_subscribe_single(s_client, t_cmd, 1);
         tx_post(TX_STATUS_ONLINE, NULL);
+        ota_update_on_connected();       /* kết quả OTA còn treo (VD success sau khi khởi động lại) */
         break;
     case MQTT_EVENT_DISCONNECTED:
         if (s_connected) {

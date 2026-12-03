@@ -4,6 +4,7 @@
 #include "cloud_protocol.h"
 #include "app_config.h"
 #include "cJSON.h"
+#include "esp_app_desc.h"
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -41,6 +42,7 @@ char *cloud_protocol_build_status(const char *ip, int8_t rssi)
     cJSON_AddStringToObject(root, "state", "online");
     if (ip && ip[0]) cJSON_AddStringToObject(root, "ip", ip);
     cJSON_AddNumberToObject(root, "rssi", rssi);
+    cJSON_AddStringToObject(root, "fw", esp_app_get_description()->version);
     return finish(root);
 }
 
@@ -76,7 +78,37 @@ char *cloud_protocol_build_telemetry(const food_sensor_data_t *d, const food_ses
     return finish(root);
 }
 
-esp_err_t cloud_protocol_parse_cmd(const char *json, size_t len, cloud_cmd_t *out)
+/* Chép chuỗi tuỳ chọn; trả false nếu có nhưng sai kiểu hoặc quá dài */
+static bool get_str(const cJSON *root, const char *key, char *dst, size_t len)
+{
+    dst[0] = '\0';
+    const cJSON *it = cJSON_GetObjectItem(root, key);
+    if (!it || cJSON_IsNull(it)) return true;
+    const char *v = cJSON_GetStringValue(it);
+    if (!v || strlen(v) >= len) return false;
+    strlcpy(dst, v, len);
+    return true;
+}
+
+static esp_err_t parse_ota(const cJSON *root, ota_job_t *job)
+{
+    memset(job, 0, sizeof(*job));
+    bool ok = get_str(root, "job", job->job, sizeof(job->job));
+    if (!ok) job->job[0] = '\0';
+    ok = get_str(root, "version", job->version, sizeof(job->version)) && ok;
+    ok = get_str(root, "sha256", job->sha256, sizeof(job->sha256)) && ok;
+    ok = get_str(root, "md5", job->md5, sizeof(job->md5)) && ok;
+    ok = get_str(root, "url", job->url, sizeof(job->url)) && job->url[0] && ok;
+    const cJSON *sz = cJSON_GetObjectItem(root, "size");
+    if (cJSON_IsNumber(sz) && sz->valuedouble >= 0 && sz->valuedouble < 16.0 * 1024 * 1024) {
+        job->size = (uint32_t)sz->valuedouble;
+    } else if (sz && !cJSON_IsNull(sz)) {
+        ok = false;
+    }
+    return ok ? ESP_OK : ESP_ERR_INVALID_ARG;
+}
+
+esp_err_t cloud_protocol_parse_cmd(const char *json, size_t len, cloud_cmd_t *out, ota_job_t *job)
 {
     if (!json || !out) return ESP_ERR_INVALID_ARG;
     memset(out, 0, sizeof(*out));
@@ -108,12 +140,7 @@ esp_err_t cloud_protocol_parse_cmd(const char *json, size_t len, cloud_cmd_t *ou
         out->type = CLOUD_CMD_REBOOT;
     } else if (strcmp(cmd, "ota") == 0) {
         out->type = CLOUD_CMD_OTA;
-        const char *url = cJSON_GetStringValue(cJSON_GetObjectItem(root, "url"));
-        if (url && strlen(url) < sizeof(out->url)) {
-            strlcpy(out->url, url, sizeof(out->url));
-        } else {
-            ret = ESP_ERR_INVALID_ARG;
-        }
+        ret = job ? parse_ota(root, job) : ESP_ERR_INVALID_ARG;
     } else {
         out->type = CLOUD_CMD_UNKNOWN;
     }

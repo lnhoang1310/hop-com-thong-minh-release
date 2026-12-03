@@ -255,10 +255,7 @@ static void handle_cmd(const cloud_cmd_t *c)
         esp_restart();
         break;
     case CLOUD_CMD_OTA:
-        food_eval_save();
-        if (ota_update_start_url(c->url) != ESP_OK) {
-            ESP_LOGW(TAG, "Không bắt đầu được OTA (đang cập nhật hoặc URL sai)");
-        }
+        food_eval_save();          /* cloud_manager đã bắt đầu tải; lưu phiên trước khi khởi động lại */
         break;
     default:
         break;
